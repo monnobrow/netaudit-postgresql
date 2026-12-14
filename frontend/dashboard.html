@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NetAudit — обзор</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main class="dashboard">
+        <section class="overview-heading">
+            <div>
+                <h1>Обзор проверок</h1>
+                <p>События межсетевого экрана и проблемы конфигурации</p>
+            </div>
+            <a class="button" href="import.html">Импортировать файл</a>
+        </section>
+
+        <div id="message" class="message" role="alert" hidden></div>
+        <section class="stats" aria-label="Основные показатели">
+            <div class="stat"><span>Всего записей</span><b id="statRecords">–</b></div>
+            <div class="stat"><span>Записей по журналу</span><b id="statEvents">–</b></div>
+            <div class="stat"><span>Проблем конфигурации</span><b id="statConfigs">–</b></div>
+            <div class="stat"><span>Критичность 4–5</span><b id="statHigh">–</b></div>
+        </section>
+
+        <div class="overview-grid">
+            <section class="card overview-panel">
+                <h2>Срабатывания правил</h2>
+                <div id="overviewRules" class="rule-chart"></div>
+            </section>
+            <section class="card overview-panel">
+                <h2>Состав записей</h2>
+                <div id="overviewComposition" class="composition" aria-hidden="true" hidden>
+                    <div id="overviewEventBar" class="event-fill"></div>
+                </div>
+                <dl class="composition-legend">
+                    <div class="events"><dt>Межсетевой экран</dt><dd id="overviewEvents">–</dd></div>
+                    <div><dt>Конфигурация устройств</dt><dd id="overviewConfigs">–</dd></div>
+                </dl>
+            </section>
+        </div>
+
+        <section class="card overview-panel overview-records">
+            <div class="panel-heading">
+                <h2>Проблемы конфигурации</h2>
+                <a href="records.html">Все записи →</a>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Устройство</th><th>IP назначения</th><th>Правило</th><th>Описание</th><th>Критичность</th></tr></thead>
+                    <tbody id="overviewConfigsTable"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <script src="app.js"></script>
+    <script src="dashboard.js"></script>
+</body>
+</html>

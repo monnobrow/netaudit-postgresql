@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NetAudit – вход</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="login-box">
+        <div class="title">
+            <b>NetAudit</b>
+            <span>проверка сетевых характеристик на признаки угроз</span>
+        </div>
+
+        <form id="loginForm" class="card" hidden>
+            <h2>Вход</h2>
+            <div class="field">
+                <label for="login">Логин</label>
+                <input type="text" id="login" autocomplete="username" required>
+            </div>
+            <div class="field">
+                <label for="password">Пароль</label>
+                <input type="password" id="password" autocomplete="current-password" required>
+            </div>
+            <button type="submit">Войти</button>
+            <div id="loginMessage" class="message" hidden></div>
+            <div class="switch" id="toRegister" hidden>
+                <a href="#" id="showRegister">Первый раз? Создать учётную запись</a>
+            </div>
+        </form>
+
+        <form id="registerForm" class="card" hidden>
+            <h2>Создание учётной записи</h2>
+            <div class="field">
+                <label for="newLogin">Логин</label>
+                <input type="text" id="newLogin" autocomplete="username" required>
+                <div class="hint">от 3 до 31 символа: латинские буквы, цифры, _</div>
+            </div>
+            <div class="field">
+                <label for="newPassword">Пароль</label>
+                <input type="password" id="newPassword" autocomplete="new-password" required>
+                <div class="hint">не короче 8 символов</div>
+            </div>
+            <div class="field">
+                <label for="repeatPassword">Повтор пароля</label>
+                <input type="password" id="repeatPassword" autocomplete="new-password" required>
+            </div>
+            <button type="submit">Создать</button>
+            <div id="registerMessage" class="message" hidden></div>
+        </form>
+    </div>
+
+    <script src="app.js"></script>
+    <script>
+        const loginForm = document.getElementById('loginForm');
+        const registerForm = document.getElementById('registerForm');
+
+        function showLogin(hasUser) {
+            registerForm.hidden = true;
+            loginForm.hidden = false;
+            document.getElementById('toRegister').hidden = hasUser;
+        }
+
+        function showRegister() {
+            loginForm.hidden = true;
+            registerForm.hidden = false;
+        }
+
+        async function init() {
+            try {
+                const status = await api('/api/auth/status');
+                if (status.has_user) {
+                    showLogin(true);
+                } else {
+                    showRegister();
+                }
+            } catch (error) {
+                showLogin(false);
+                showMessage(document.getElementById('loginMessage'), error.message, true);
+            }
+        }
+
+        document.getElementById('showRegister').onclick = (event) => {
+            event.preventDefault();
+            showRegister();
+        };
+
+        loginForm.onsubmit = async (event) => {
+            event.preventDefault();
+            const message = document.getElementById('loginMessage');
+            try {
+                const result = await api('/api/auth/login', {
+                    method: 'POST',
+                    body: {
+                        login: document.getElementById('login').value,
+                        password: document.getElementById('password').value,
+                    },
+                });
+                sessionStorage.setItem(TOKEN_KEY, result.token);
+                location.href = 'dashboard.html';
+            } catch (error) {
+                showMessage(message, error.message, true);
+            }
+        };
+
+        registerForm.onsubmit = async (event) => {
+            event.preventDefault();
+            const message = document.getElementById('registerMessage');
+            const password = document.getElementById('newPassword').value;
+            if (password !== document.getElementById('repeatPassword').value) {
+                showMessage(message, 'Пароли не совпадают', true);
+                return;
+            }
+            try {
+                await api('/api/auth/register', {
+                    method: 'POST',
+                    body: { login: document.getElementById('newLogin').value, password: password },
+                });
+                showLogin(true);
+                document.getElementById('login').value = document.getElementById('newLogin').value;
+                showMessage(document.getElementById('loginMessage'), 'Учётная запись создана, войдите', false);
+            } catch (error) {
+                showMessage(message, error.message, true);
+            }
+        };
+
+        init();
+    </script>
+</body>
+</html>

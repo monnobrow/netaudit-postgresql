@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:16-bookworm
+    command: ["postgres", "-p", "${PGPORT:?Укажи PGPORT в .env}"]
+    environment:
+      POSTGRES_DB: "${PGDATABASE:?Укажи PGDATABASE в .env}"
+      POSTGRES_USER: "${PG_BOOTSTRAP_USER:?Укажи PG_BOOTSTRAP_USER в .env}"
+      POSTGRES_PASSWORD: "${PG_BOOTSTRAP_PASSWORD:?Укажи PG_BOOTSTRAP_PASSWORD в .env}"
+      PGPORT: "${PGPORT:?Укажи PGPORT в .env}"
+      NETAUDIT_APP_ROLE: "${PGUSER:?Укажи PGUSER в .env}"
+      NETAUDIT_APP_PASSWORD: "${PGPASSWORD:?Укажи PGPASSWORD в .env}"
+      NETAUDIT_ADMIN: "${NETAUDIT_ADMIN:?Укажи NETAUDIT_ADMIN в .env}"
+      NETAUDIT_ADMIN_PASSWORD: "${NETAUDIT_ADMIN_PASSWORD:?Укажи NETAUDIT_ADMIN_PASSWORD в .env}"
+      NETAUDIT_READER: "${NETAUDIT_READER:?Укажи NETAUDIT_READER в .env}"
+      NETAUDIT_READER_PASSWORD: "${NETAUDIT_READER_PASSWORD:?Укажи NETAUDIT_READER_PASSWORD в .env}"
+      PG_READY_HOST: "${PGHOST_DOCKER:?Укажи PGHOST_DOCKER в .env}"
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h "$$PG_READY_HOST" -p "$$PGPORT" -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - netaudit_db:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./sql/roles.sql:/docker-entrypoint-initdb.d/02-roles.sql:ro
+
+  app:
+    build: .
+    environment:
+      PGHOST: "${PGHOST_DOCKER:?Укажи PGHOST_DOCKER в .env}"
+      PGPORT: "${PGPORT:?Укажи PGPORT в .env}"
+      PGDATABASE: "${PGDATABASE:?Укажи PGDATABASE в .env}"
+      PGUSER: "${PGUSER:?Укажи PGUSER в .env}"
+      PGPASSWORD: "${PGPASSWORD:?Укажи PGPASSWORD в .env}"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  netaudit_db:

@@ -1,0 +1,6 @@
+netaudit
+hash_test
+data/
+.DS_Store
+
+.env

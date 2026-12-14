@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NetAudit – импорт данных</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main>
+        <h1>Импорт данных</h1>
+        <form id="importForm" class="card">
+            <div class="field">
+                <label for="file">Файл</label>
+                <input type="file" id="file" accept=".log,.conf,.cfg" required>
+                <div class="hint">.log – журнал межсетевого экрана, .conf или .cfg – конфигурация; до 5 МБ</div>
+            </div>
+            <div class="field">
+                <label>Тип файла</label>
+                <label><input type="radio" name="type" value="" checked> Определить по расширению</label>
+                <label><input type="radio" name="type" value="log"> Журнал межсетевого экрана</label>
+                <label><input type="radio" name="type" value="config"> Конфигурация</label>
+            </div>
+            <div class="row">
+                <div class="field">
+                    <label for="year">Год событий (для журнала)</label>
+                    <input type="number" id="year" min="2000" max="2100">
+                </div>
+                <div class="field">
+                    <label for="deviceIp">IP-адрес устройства (для конфигурации)</label>
+                    <input type="text" id="deviceIp" placeholder="необязательно, например 192.168.1.100">
+                </div>
+            </div>
+            <button type="submit" id="upload">Загрузить</button>
+            <progress id="progress" hidden></progress>
+            <div id="message" class="message" hidden></div>
+        </form>
+
+        <div id="resultCard" class="card" hidden>
+            <h2>Результат проверки</h2>
+            <table>
+                <thead>
+                    <tr><th>Правило</th><th>Срабатываний</th></tr>
+                </thead>
+                <tbody id="rules"></tbody>
+            </table>
+            <ul id="warnings" class="warnings"></ul>
+            <p><a class="button secondary" href="records.html">Перейти к записям</a></p>
+        </div>
+    </main>
+
+    <script src="app.js"></script>
+    <script>
+        requireLogin();
+        renderHeader('import.html');
+        document.getElementById('year').value = new Date().getFullYear();
+
+        document.getElementById('importForm').onsubmit = async (event) => {
+            event.preventDefault();
+            const message = document.getElementById('message');
+            const progress = document.getElementById('progress');
+            const file = document.getElementById('file').files[0];
+            if (!file) {
+                showMessage(message, 'Файл не выбран', true);
+                return;
+            }
+            if (file.size > 5 * 1024 * 1024) {
+                showMessage(message, 'Файл больше 5 МБ', true);
+                return;
+            }
+            const form = new FormData();
+            form.append('file', file);
+            form.append('type', document.querySelector('input[name="type"]:checked').value);
+            form.append('year', document.getElementById('year').value);
+            form.append('device_ip', document.getElementById('deviceIp').value.trim());
+
+            document.getElementById('upload').disabled = true;
+            progress.hidden = false;
+            message.hidden = true;
+            document.getElementById('resultCard').hidden = true;
+            try {
+                const result = await api('/api/import', { method: 'POST', body: form });
+                showMessage(message, result.message, false);
+                showResult(result);
+            } catch (error) {
+                showMessage(message, error.message, true);
+            } finally {
+                progress.hidden = true;
+                document.getElementById('upload').disabled = false;
+            }
+        };
+
+        function showResult(result) {
+            const rules = document.getElementById('rules');
+            rules.innerHTML = '';
+            const codes = Object.keys(result.rules);
+            if (codes.length === 0) {
+                const row = rules.insertRow();
+                row.insertCell().textContent = 'Признаки угроз не найдены';
+                row.insertCell().textContent = '0';
+            }
+            for (const code of codes) {
+                const row = rules.insertRow();
+                row.insertCell().textContent = code;
+                row.insertCell().textContent = result.rules[code];
+            }
+            const warnings = document.getElementById('warnings');
+            warnings.innerHTML = '';
+            for (const warning of result.warnings) {
+                const item = document.createElement('li');
+                item.textContent = warning;
+                warnings.appendChild(item);
+            }
+            document.getElementById('resultCard').hidden = false;
+        }
+    </script>
+</body>
+</html>

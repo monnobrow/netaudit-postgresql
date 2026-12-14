@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NetAudit – записи</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main>
+        <h1>Записи</h1>
+        <div class="card">
+            <div class="row">
+                <div class="field">
+                    <label for="filterType">Тип</label>
+                    <select id="filterType">
+                        <option value="">Все</option>
+                        <option value="1">События журнала</option>
+                        <option value="2">Проблемы конфигурации</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="filterIp">IP-адрес</label>
+                    <input type="text" id="filterIp" placeholder="например 192.168.1.100">
+                </div>
+                <div class="field">
+                    <label for="filterSeverity">Критичность не ниже</label>
+                    <select id="filterSeverity">
+                        <option value="">Любая</option>
+                        <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+                    </select>
+                </div>
+                <div class="field" style="flex: 0">
+                    <button id="apply">Применить</button>
+                </div>
+                <div class="field" style="flex: 0">
+                    <button id="reset" class="secondary">Сбросить</button>
+                </div>
+            </div>
+            <div class="row">
+                <div class="field">
+                    <label for="searchId">ID записи</label>
+                    <input type="number" id="searchId" min="1">
+                </div>
+                <div class="field" style="flex: 0">
+                    <button id="search" class="secondary">Найти</button>
+                </div>
+                <div class="field" style="flex: 0">
+                    <button id="add">Добавить запись</button>
+                </div>
+            </div>
+            <div id="message" class="message" hidden></div>
+        </div>
+
+        <div class="card table-wrap">
+            <table>
+                <thead>
+                    <tr id="headRow">
+                        <th class="sortable" data-sort="id">ID</th>
+                        <th class="sortable" data-sort="record_type">Тип</th>
+                        <th class="sortable" data-sort="timestamp">Время</th>
+                        <th class="sortable" data-sort="src_ip">IP источника</th>
+                        <th class="sortable" data-sort="dst_ip">IP назначения / устройства</th>
+                        <th class="sortable" data-sort="dst_port">Порт</th>
+                        <th class="sortable" data-sort="rule">Правило</th>
+                        <th class="sortable" data-sort="severity">Крит.</th>
+                        <th class="sortable" data-sort="threat_description">Описание</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+            </table>
+            <div class="pager" id="pager"></div>
+        </div>
+    </main>
+
+    <dialog id="editDialog">
+        <form id="editForm" method="dialog">
+            <h2 id="editTitle">Новая запись</h2>
+            <div class="row">
+                <div class="field">
+                    <label for="fType">Тип</label>
+                    <select id="fType">
+                        <option value="1">Событие журнала</option>
+                        <option value="2">Проблема конфигурации</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="fDevice">Имя устройства</label>
+                    <input type="text" id="fDevice" maxlength="31">
+                </div>
+            </div>
+            <div class="row">
+                <div class="field">
+                    <label for="fSrcIp">IP источника</label>
+                    <input type="text" id="fSrcIp" placeholder="192.168.1.10">
+                </div>
+                <div class="field">
+                    <label for="fDstIp">IP назначения / устройства</label>
+                    <input type="text" id="fDstIp" placeholder="192.168.1.100">
+                </div>
+            </div>
+            <div class="row">
+                <div class="field">
+                    <label for="fSrcPort">Порт источника</label>
+                    <input type="number" id="fSrcPort" min="0" max="65535" value="0">
+                </div>
+                <div class="field">
+                    <label for="fDstPort">Порт назначения</label>
+                    <input type="number" id="fDstPort" min="0" max="65535" value="0">
+                </div>
+                <div class="field">
+                    <label for="fProtocol">Протокол</label>
+                    <select id="fProtocol">
+                        <option value="0">нет</option>
+                        <option value="6">TCP</option>
+                        <option value="17">UDP</option>
+                        <option value="1">ICMP</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row">
+                <div class="field">
+                    <label for="fParameter">Параметр / правило МЭ</label>
+                    <input type="text" id="fParameter" maxlength="31">
+                </div>
+                <div class="field">
+                    <label for="fValue">Значение</label>
+                    <input type="text" id="fValue" maxlength="63">
+                </div>
+            </div>
+            <div class="field">
+                <label for="fDescription">Описание признака угрозы</label>
+                <input type="text" id="fDescription">
+            </div>
+            <div class="field">
+                <label for="fSeverity">Критичность</label>
+                <select id="fSeverity">
+                    <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+                </select>
+                <div class="hint">1 – информационная, 5 – критическая</div>
+            </div>
+            <div id="editMessage" class="message" hidden></div>
+            <div class="buttons">
+                <button type="button" class="secondary" id="cancel">Отмена</button>
+                <button type="submit">Сохранить</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="app.js"></script>
+    <script>
+        requireLogin();
+        renderHeader('records.html');
+
+        let page = 1;
+        let sortField = 'id';
+        let sortOrder = 'asc';
+        let editId = null;
+
+        const message = document.getElementById('message');
+
+        async function loadRecords() {
+            const params = new URLSearchParams({ page: page, sort: sortField, order: sortOrder });
+            const type = document.getElementById('filterType').value;
+            const ip = document.getElementById('filterIp').value.trim();
+            const severity = document.getElementById('filterSeverity').value;
+            if (type) params.set('type', type);
+            if (ip) params.set('ip', ip);
+            if (severity) params.set('severity', severity);
+            try {
+                const data = await api('/api/records?' + params.toString());
+                page = data.page;
+                renderRows(data.records);
+                renderPager(data.pages);
+                if (data.total === 0) {
+                    showMessage(message, 'Записей нет', true);
+                }
+            } catch (error) {
+                showMessage(message, error.message, true);
+            }
+        }
+
+        function renderRows(records) {
+            const rows = document.getElementById('rows');
+            rows.innerHTML = '';
+            for (const record of records) {
+                const row = rows.insertRow();
+                row.insertCell().textContent = record.id;
+                row.insertCell().textContent = record.record_type === 1 ? 'Событие' : 'Конфигурация';
+                row.insertCell().textContent = formatTime(record.timestamp);
+                row.insertCell().textContent = record.src_ip;
+                row.insertCell().textContent = record.dst_ip;
+                row.insertCell().textContent = record.dst_port || '';
+                row.insertCell().textContent = record.rule;
+                row.insertCell().appendChild(severityBadge(record.severity));
+                const description = record.threat_description || record.parameter + ' ' + record.value;
+                row.insertCell().textContent = description;
+                const actions = row.insertCell();
+                actions.className = 'actions-cell';
+                const edit = document.createElement('button');
+                edit.className = 'secondary';
+                edit.textContent = 'Изменить';
+                edit.onclick = () => openEdit(record);
+                const remove = document.createElement('button');
+                remove.className = 'danger';
+                remove.textContent = 'Удалить';
+                remove.onclick = () => deleteRecord(record.id);
+                actions.append(edit, remove);
+            }
+        }
+
+        function renderPager(pages) {
+            const pager = document.getElementById('pager');
+            pager.innerHTML = '';
+            const back = document.createElement('button');
+            back.className = 'secondary';
+            back.textContent = 'Назад';
+            back.disabled = page <= 1;
+            back.onclick = () => { page--; loadRecords(); };
+            pager.appendChild(back);
+            for (let number = 1; number <= pages; number++) {
+                const button = document.createElement('button');
+                button.textContent = number;
+                button.className = number === page ? 'current' : 'secondary';
+                button.onclick = () => { page = number; loadRecords(); };
+                pager.appendChild(button);
+            }
+            const next = document.createElement('button');
+            next.className = 'secondary';
+            next.textContent = 'Вперёд';
+            next.disabled = page >= pages;
+            next.onclick = () => { page++; loadRecords(); };
+            pager.appendChild(next);
+        }
+
+        for (const header of document.querySelectorAll('th.sortable')) {
+            header.onclick = () => {
+                if (sortField === header.dataset.sort) {
+                    sortOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+                } else {
+                    sortField = header.dataset.sort;
+                    sortOrder = 'asc';
+                }
+                for (const other of document.querySelectorAll('th.sortable')) {
+                    other.textContent = other.textContent.replace(/ [▲▼]$/, '');
+                }
+                header.textContent += sortOrder === 'asc' ? ' ▲' : ' ▼';
+                loadRecords();
+            };
+        }
+
+        document.getElementById('apply').onclick = () => {
+            message.hidden = true;
+            page = 1;
+            loadRecords();
+        };
+
+        document.getElementById('reset').onclick = () => {
+            document.getElementById('filterType').value = '';
+            document.getElementById('filterIp').value = '';
+            document.getElementById('filterSeverity').value = '';
+            document.getElementById('searchId').value = '';
+            message.hidden = true;
+            page = 1;
+            loadRecords();
+        };
+
+        document.getElementById('search').onclick = async () => {
+            const id = document.getElementById('searchId').value;
+            if (!id) {
+                loadRecords();
+                return;
+            }
+            try {
+                const record = await api('/api/records/' + id);
+                message.hidden = true;
+                renderRows([record]);
+                document.getElementById('pager').innerHTML = '';
+            } catch (error) {
+                renderRows([]);
+                document.getElementById('pager').innerHTML = '';
+                showMessage(message, error.message, true);
+            }
+        };
+
+        async function deleteRecord(id) {
+            if (!confirm('Удалить запись ' + id + '?')) {
+                return;
+            }
+            try {
+                await api('/api/records/' + id, { method: 'DELETE' });
+                showMessage(message, 'Запись ' + id + ' удалена', false);
+                loadRecords();
+            } catch (error) {
+                showMessage(message, error.message, true);
+            }
+        }
+
+        const dialog = document.getElementById('editDialog');
+
+        function openEdit(record) {
+            editId = record ? record.id : null;
+            document.getElementById('editTitle').textContent = record ? 'Изменение записи ' + record.id : 'Новая запись';
+            document.getElementById('fType').value = record ? record.record_type : 1;
+            document.getElementById('fDevice').value = record ? record.device_name : '';
+            document.getElementById('fSrcIp').value = record ? record.src_ip : '';
+            document.getElementById('fDstIp').value = record ? record.dst_ip : '';
+            document.getElementById('fSrcPort').value = record ? record.src_port : 0;
+            document.getElementById('fDstPort').value = record ? record.dst_port : 0;
+            document.getElementById('fProtocol').value = record ? record.protocol : 0;
+            document.getElementById('fParameter').value = record ? record.parameter : '';
+            document.getElementById('fValue').value = record ? record.value : '';
+            document.getElementById('fDescription').value = record ? record.threat_description : '';
+            document.getElementById('fSeverity').value = record ? record.severity : 1;
+            document.getElementById('editMessage').hidden = true;
+            dialog.showModal();
+        }
+
+        document.getElementById('add').onclick = () => openEdit(null);
+        document.getElementById('cancel').onclick = () => dialog.close();
+
+        document.getElementById('editForm').onsubmit = async (event) => {
+            event.preventDefault();
+            const body = {
+                record_type: Number(document.getElementById('fType').value),
+                device_name: document.getElementById('fDevice').value,
+                src_ip: document.getElementById('fSrcIp').value.trim(),
+                dst_ip: document.getElementById('fDstIp').value.trim(),
+                src_port: Number(document.getElementById('fSrcPort').value),
+                dst_port: Number(document.getElementById('fDstPort').value),
+                protocol: Number(document.getElementById('fProtocol').value),
+                parameter: document.getElementById('fParameter').value,
+                value: document.getElementById('fValue').value,
+                threat_description: document.getElementById('fDescription').value,
+                severity: Number(document.getElementById('fSeverity').value),
+            };
+            try {
+                if (editId === null) {
+                    const result = await api('/api/records', { method: 'POST', body: body });
+                    showMessage(message, 'Запись ' + result.id + ' добавлена', false);
+                } else {
+                    await api('/api/records/' + editId, { method: 'PUT', body: body });
+                    showMessage(message, 'Запись ' + editId + ' изменена', false);
+                }
+                dialog.close();
+                loadRecords();
+            } catch (error) {
+                showMessage(document.getElementById('editMessage'), error.message, true);
+            }
+        };
+
+        loadRecords();
+    </script>
+</body>
+</html>
