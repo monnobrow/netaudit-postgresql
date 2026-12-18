@@ -25,23 +25,22 @@ public:
 
 class Storage{
 private:
-    const string SELECT_RECORDS = R"SQL(
-        SELECT a.id, a.record_type, EXTRACT(EPOCH FROM a.occurred_at)::bigint,
-               COALESCE(d.name, ''), COALESCE(a.src_ip, ''), COALESCE(a.dst_ip, ''),
-               a.src_port, a.dst_port, COALESCE(a.protocol_id, 0), COALESCE(a.rule_id, 0),
-               a.parameter, a.value, a.threat_description, a.severity,
-               COALESCE(a.correlated_id, 0), a.is_deleted
-          FROM audit_records a
-          LEFT JOIN devices d ON d.id = a.device_id
-    )SQL";
-
-    const string UPSERT_DEVICE = R"SQL(
-        WITH device AS (
-            INSERT INTO devices (user_id, name) SELECT $16::int, $3::text WHERE $3 <> ''
-            ON CONFLICT (user_id, name) DO UPDATE SET name = EXCLUDED.name
-            RETURNING id
-        )
-    )SQL";
+    static string LoadQuery(const string& filename);
+    struct Queries {
+        string checkSchema = LoadQuery("check_schema.sql");
+        string begin = LoadQuery("begin.sql");
+        string commit = LoadQuery("commit.sql");
+        string rollback = LoadQuery("rollback.sql");
+        string insertRecord = LoadQuery("insert_record.sql");
+        string readById = LoadQuery("read_by_id.sql");
+        string readAll = LoadQuery("read_all.sql");
+        string updateRecord = LoadQuery("update_record.sql");
+        string markDeleted = LoadQuery("mark_deleted.sql");
+        string hasUser = LoadQuery("has_user.sql");
+        string saveUser = LoadQuery("save_user.sql");
+        string loadUser = LoadQuery("load_user.sql");
+    };
+    const Queries queries;
 
     unique_ptr<PGconn, decltype(&PQfinish)> connection;
     mutable mutex connectionMutex;

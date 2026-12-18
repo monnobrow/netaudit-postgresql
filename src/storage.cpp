@@ -1,4 +1,6 @@
 #include "storage.h"
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include "utils/hash.h"
 #include "utils/ip_utils.h"
@@ -80,23 +82,30 @@ void ReadHex(const string& text, uint8_t* bytes, string::size_type size){
 }
 }
 
+string Storage::LoadQuery(const string& filename){
+    const string path = "sql/queries/" + filename;
+    ifstream file(path);
+    if (!file){
+        throw runtime_error("Не удалось открыть файл запроса: " + path);
+    }
+    ostringstream buffer;
+    buffer << file.rdbuf();
+    string sql = buffer.str();
+    if (!buffer || sql.find_first_not_of(" \t\r\n") == string::npos || sql.find('\0') != string::npos){
+        throw runtime_error("Ошибка чтения или пустой файл запроса: " + path);
+    }
+    return sql;
+}
+
 Storage::Storage(): connection(PQconnectdb(""), PQfinish){
     if (!connection || PQstatus(connection.get()) != CONNECTION_OK){
         throw runtime_error("Не удалось подключиться к PostgreSQL: " + string(connection ? PQerrorMessage(connection.get()) : "нет соединения"));
     }
-    Execute(connection.get(), "SELECT user_id FROM audit_records LIMIT 0");
+    Execute(connection.get(), queries.checkSchema);
 }
 
 uint32_t Storage::InsertRecord(int userId, const ThreatRecord& record){
-    QueryResult result = Execute(connection.get(), UPSERT_DEVICE + R"SQL(
-        INSERT INTO audit_records (record_type, occurred_at, device_id, src_ip, dst_ip, src_port,
-                                   dst_port, protocol_id, rule_id, parameter, value, threat_description,
-                                   severity, correlated_id, is_deleted, user_id)
-        VALUES ($1::int, to_timestamp($2::double precision) AT TIME ZONE 'UTC', (SELECT id FROM device),
-                NULLIF($4, ''), NULLIF($5, ''), $6::int, $7::int, NULLIF($8::int, 0),
-                NULLIF($9::int, 0), $10, $11, $12, $13::int, NULLIF($14::int, 0), $15::boolean, $16::int)
-        RETURNING id
-    )SQL", RecordValues(userId, record));
+    QueryResult result = Execute(connection.get(), queries.insertRecord, RecordValues(userId, record));
     return uint32_t(stoul(Value(result, 0, 0)));
 }
 
@@ -107,7 +116,7 @@ uint32_t Storage::Append(int userId, const ThreatRecord& record){
 
 void Storage::AppendBatch(int userId, const vector<ThreatRecord>& first, const vector<ThreatRecord>& second){
     lock_guard<mutex> lock(connectionMutex);
-    Execute(connection.get(), "BEGIN");
+    Execute(connection.get(), queries.begin);
     try{
         for (const ThreatRecord& record : first){
             InsertRecord(userId, record);
@@ -115,16 +124,16 @@ void Storage::AppendBatch(int userId, const vector<ThreatRecord>& first, const v
         for (const ThreatRecord& record : second){
             InsertRecord(userId, record);
         }
-        Execute(connection.get(), "COMMIT");
+        Execute(connection.get(), queries.commit);
     } catch (...){
-        QueryResult rollback(PQexec(connection.get(), "ROLLBACK"), PQclear);
+        QueryResult rollback(PQexec(connection.get(), queries.rollback.c_str()), PQclear);
         throw;
     }
 }
 
 bool Storage::ReadById(int userId, uint32_t id, ThreatRecord& record) const{
     lock_guard<mutex> lock(connectionMutex);
-    QueryResult result = Execute(connection.get(), SELECT_RECORDS + " WHERE a.id = $1::bigint AND a.user_id = $2",
+    QueryResult result = Execute(connection.get(), queries.readById,
                           {to_string(id), to_string(userId)});
     if (PQntuples(result.get()) == 0){
         return false;
@@ -135,7 +144,7 @@ bool Storage::ReadById(int userId, uint32_t id, ThreatRecord& record) const{
 
 vector<ThreatRecord> Storage::ReadAll(int userId) const{
     lock_guard<mutex> lock(connectionMutex);
-    QueryResult result = Execute(connection.get(), SELECT_RECORDS + " WHERE a.user_id = $1 ORDER BY a.id", {to_string(userId)});
+    QueryResult result = Execute(connection.get(), queries.readAll, {to_string(userId)});
     vector<ThreatRecord> records;
     records.reserve(PQntuples(result.get()));
     for (int row = 0; row < PQntuples(result.get()); ++row){
@@ -148,16 +157,7 @@ void Storage::Update(int userId, const ThreatRecord& record){
     lock_guard<mutex> lock(connectionMutex);
     vector<string> values = RecordValues(userId, record);
     values.push_back(to_string(record.id));
-    QueryResult result = Execute(connection.get(), UPSERT_DEVICE + R"SQL(
-        UPDATE audit_records SET record_type = $1::int,
-               occurred_at = to_timestamp($2::double precision) AT TIME ZONE 'UTC',
-               device_id = (SELECT id FROM device), src_ip = NULLIF($4, ''), dst_ip = NULLIF($5, ''),
-               src_port = $6::int, dst_port = $7::int, protocol_id = NULLIF($8::int, 0),
-               rule_id = NULLIF($9::int, 0), parameter = $10, value = $11, threat_description = $12,
-               severity = $13::int, correlated_id = NULLIF($14::int, 0), is_deleted = $15::boolean
-         WHERE user_id = $16 AND id = $17::bigint AND NOT is_deleted
-         RETURNING id
-    )SQL", values);
+    QueryResult result = Execute(connection.get(), queries.updateRecord, values);
     if (PQntuples(result.get()) == 0){
         throw runtime_error("Запись с ID " + to_string(record.id) + " не найдена");
     }
@@ -165,7 +165,7 @@ void Storage::Update(int userId, const ThreatRecord& record){
 
 void Storage::MarkDeleted(int userId, uint32_t id){
     lock_guard<mutex> lock(connectionMutex);
-    QueryResult result = Execute(connection.get(), "UPDATE audit_records SET is_deleted = TRUE WHERE id = $1::bigint AND user_id = $2 AND NOT is_deleted RETURNING id",
+    QueryResult result = Execute(connection.get(), queries.markDeleted,
         {to_string(id), to_string(userId)});
     if (PQntuples(result.get()) == 0){
         throw runtime_error("Запись с ID " + to_string(id) + " не найдена");
@@ -174,16 +174,13 @@ void Storage::MarkDeleted(int userId, uint32_t id){
 
 bool Storage::HasUser() const{
     lock_guard<mutex> lock(connectionMutex);
-    return PQntuples(Execute(connection.get(), "SELECT id FROM users LIMIT 1").get()) != 0;
+    return PQntuples(Execute(connection.get(), queries.hasUser).get()) != 0;
 }
 
 void Storage::SaveUser(const UserRecord& user){
     lock_guard<mutex> lock(connectionMutex);
     Sha256 sha;
-    QueryResult result = Execute(connection.get(), R"SQL(
-        INSERT INTO users (login, salt, password_hash) VALUES ($1,$2,$3)
-        ON CONFLICT (login) DO NOTHING RETURNING id
-    )SQL", {user.login,
+    QueryResult result = Execute(connection.get(), queries.saveUser, {user.login,
             sha.ToHex(vector<uint8_t>(user.salt, user.salt + sizeof(user.salt))),
             sha.ToHex(vector<uint8_t>(user.hash, user.hash + sizeof(user.hash)))});
     if (PQntuples(result.get()) == 0){
@@ -194,7 +191,7 @@ void Storage::SaveUser(const UserRecord& user){
 optional<UserRecord> Storage::LoadUser(const string& login) const{
     lock_guard<mutex> lock(connectionMutex);
     auto result = Execute(connection.get(),
-        "SELECT id, salt, password_hash FROM users WHERE login = $1", {login});
+        queries.loadUser, {login});
     if (!PQntuples(result.get())) return nullopt;
     UserRecord user{};
     user.id = stoi(Value(result, 0, 0));

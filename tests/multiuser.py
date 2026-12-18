@@ -8,8 +8,8 @@ from pathlib import Path
 import requests
 
 
-def sql(query):
-    return subprocess.check_output(['psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-c', query], text=True).strip()
+def sql(filename):
+    return subprocess.check_output(['psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-f', Path('tests/sql') / filename], text=True).strip()
 
 
 def api(path, token='', method='GET', status=200, **kwargs):
@@ -35,7 +35,7 @@ def upload(token, name):
 
 
 def test():
-    assert sql("SELECT count(*) FROM pg_tables WHERE schemaname='public'") == '5'
+    assert sql('count_tables.sql') == '5'
     api('stats', status=401)
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(register, ['alice', 'bob']))
@@ -58,7 +58,7 @@ def test():
         assert api(path, owner)['severity'] == 4
         api(path, owner, 'DELETE')
         api(path, owner, status=404)
-    assert sql("SELECT count(*) FROM devices WHERE name='same'") == '2'
+    assert sql('count_devices.sql') == '2'
     assert api('stats', a)['records'] == 30
     assert api('stats', b)['records'] == 2
     api('auth/logout', a, 'POST')

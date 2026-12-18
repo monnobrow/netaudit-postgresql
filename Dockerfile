@@ -14,6 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libpq5 libssl3 
 WORKDIR /app
 COPY --from=build /src/netaudit .
 COPY frontend/ frontend/
+COPY sql/queries/ sql/queries/
 USER 65534:65534
 ENV NETAUDIT_BIND=0.0.0.0
 EXPOSE 8080
