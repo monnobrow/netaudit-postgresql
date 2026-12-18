@@ -4,6 +4,11 @@ function getToken() {
     return sessionStorage.getItem(TOKEN_KEY);
 }
 
+// После выхода или смены аккаунта не показываем сохранённую браузером страницу.
+window.addEventListener('pageshow', event => {
+    if (event.persisted) location.reload();
+});
+
 function requireLogin() {
     if (!getToken()) {
         location.href = 'login.html';
@@ -52,8 +57,8 @@ function renderHeader(active) {
         ['dashboard.html', 'Обзор'],
         ['import.html', 'Импорт данных'],
         ['records.html', 'Записи'],
-        ['', 'Анализ по IP'],
-        ['', 'Реестр угроз'],
+        ['analysis.html', 'Анализ по IP'],
+        ['threats.html', 'Реестр угроз'],
     ];
     const sidebar = document.createElement('aside');
     sidebar.className = 'sidebar';
@@ -67,18 +72,12 @@ function renderHeader(active) {
     const nav = document.createElement('nav');
     nav.setAttribute('aria-label', 'Разделы NetAudit');
     for (const [href, title] of pages) {
-        const item = document.createElement(href ? 'a' : 'span');
+        const item = document.createElement('a');
         item.textContent = title;
-        if (href) {
-            item.href = href;
-            if (href === active) {
-                item.className = 'active';
-                item.setAttribute('aria-current', 'page');
-            }
-        } else {
-            item.className = 'disabled';
-            item.setAttribute('aria-disabled', 'true');
-            item.title = 'Раздел в разработке';
+        item.href = href;
+        if (href === active) {
+            item.className = 'active';
+            item.setAttribute('aria-current', 'page');
         }
         nav.appendChild(item);
     }
@@ -117,4 +116,8 @@ function severityBadge(severity) {
     badge.className = 'severity sev-' + severity;
     badge.textContent = severity;
     return badge;
+}
+
+function recordDescription(record) {
+    return record.threat_description || (record.parameter + ' ' + record.value).trim();
 }

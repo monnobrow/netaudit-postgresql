@@ -26,6 +26,14 @@ services:
 
   app:
     build: .
+    user: "${NETAUDIT_UID:-1000}:65534"
+    volumes:
+      - type: bind
+        source: ./certs
+        target: /app/certs
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       PGHOST: "${PGHOST_DOCKER:?Укажи PGHOST_DOCKER в .env}"
       PGPORT: "${PGPORT:?Укажи PGPORT в .env}"

@@ -3,3 +3,6 @@
 netaudit
 hash_test
 data/
+
+certs/
+.netaudit-test.*/

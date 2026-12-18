@@ -1,7 +1,7 @@
 BEGIN;
 
 CREATE TABLE users (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     login TEXT NOT NULL UNIQUE CHECK (login ~ '^[A-Za-z0-9_]{3,31}$'),
     salt TEXT NOT NULL CHECK (salt ~ '^[0-9a-f]{64}$'),
     password_hash TEXT NOT NULL CHECK (password_hash ~ '^[0-9a-f]{64}$')
@@ -9,7 +9,10 @@ CREATE TABLE users (
 
 CREATE TABLE devices (
     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE CHECK (octet_length(name) BETWEEN 1 AND 31)
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL CHECK (octet_length(name) BETWEEN 1 AND 31),
+    UNIQUE (user_id, name),
+    UNIQUE (user_id, id)
 );
 
 CREATE TABLE protocols (
@@ -27,7 +30,8 @@ CREATE TABLE audit_records (
     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     record_type INTEGER NOT NULL CHECK (record_type IN (1, 2)),
     occurred_at TIMESTAMP(0) NOT NULL,
-    device_id INTEGER REFERENCES devices(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    device_id INTEGER,
     src_ip TEXT,
     dst_ip TEXT,
     src_port INTEGER NOT NULL CHECK (src_port BETWEEN 0 AND 65535),
@@ -38,7 +42,10 @@ CREATE TABLE audit_records (
     value TEXT NOT NULL,
     threat_description TEXT NOT NULL,
     severity INTEGER NOT NULL CHECK (severity BETWEEN 1 AND 5),
-    correlated_id INTEGER REFERENCES audit_records(id),
+    correlated_id INTEGER,
+    UNIQUE (user_id, id),
+    FOREIGN KEY (user_id, device_id) REFERENCES devices(user_id, id),
+    FOREIGN KEY (user_id, correlated_id) REFERENCES audit_records(user_id, id),
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE
 );
 

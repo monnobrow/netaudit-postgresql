@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -10,9 +11,9 @@
 
 using namespace std;
 
-class UserRecord{
-public:
-    char login[32]{};
+struct UserRecord {
+    int id = 0;
+    string login;
     uint8_t salt[32]{};
     uint8_t hash[32]{};
 };
@@ -36,8 +37,8 @@ private:
 
     const string UPSERT_DEVICE = R"SQL(
         WITH device AS (
-            INSERT INTO devices (name) SELECT $3::text WHERE $3 <> ''
-            ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+            INSERT INTO devices (user_id, name) SELECT $16::int, $3::text WHERE $3 <> ''
+            ON CONFLICT (user_id, name) DO UPDATE SET name = EXCLUDED.name
             RETURNING id
         )
     )SQL";
@@ -45,17 +46,17 @@ private:
     unique_ptr<PGconn, decltype(&PQfinish)> connection;
     mutable mutex connectionMutex;
 
-    uint32_t InsertRecord(const ThreatRecord& record);
+    uint32_t InsertRecord(int userId, const ThreatRecord& record);
 
 public:
     Storage();
-    uint32_t Append(const ThreatRecord& record);
-    void AppendBatch(const vector<ThreatRecord>& first, const vector<ThreatRecord>& second = {});
-    bool ReadById(uint32_t id, ThreatRecord& record) const;
-    vector<ThreatRecord> ReadAll() const;
-    void Update(const ThreatRecord& record);
-    void MarkDeleted(uint32_t id);
+    uint32_t Append(int userId, const ThreatRecord& record);
+    void AppendBatch(int userId, const vector<ThreatRecord>& first, const vector<ThreatRecord>& second = {});
+    bool ReadById(int userId, uint32_t id, ThreatRecord& record) const;
+    vector<ThreatRecord> ReadAll(int userId) const;
+    void Update(int userId, const ThreatRecord& record);
+    void MarkDeleted(int userId, uint32_t id);
     bool HasUser() const;
     void SaveUser(const UserRecord& user);
-    UserRecord LoadUser() const;
+    optional<UserRecord> LoadUser(const string& login) const;
 };

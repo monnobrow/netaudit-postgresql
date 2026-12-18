@@ -12,7 +12,7 @@ int main(){
         Storage storage;
         Auth auth(storage);
         Server server(storage, auth);
-        cout << "NetAudit запущен: http://127.0.0.1:8080\n";
+        cout << "NetAudit запущен: https://localhost:8080\n";
         cout << "Остановка: Ctrl+C\n";
         const char* host = getenv("NETAUDIT_BIND");
         server.Run(host ? host : "127.0.0.1", 8080);

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NetAudit – реестр угроз</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main>
+        <h1>Реестр угроз</h1>
+        <div class="card">
+            <div class="registry-bar">
+                <button type="button" id="build">Сформировать реестр</button>
+                <div>
+                    <div class="hint">Критичность не ниже 4, удалённые записи не включаются</div>
+                    <div class="hint" id="builtAt"></div>
+                </div>
+            </div>
+            <div id="message" class="message" hidden></div>
+        </div>
+
+        <div class="card table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Тип</th><th>Время</th><th>IP источника</th><th>IP назначения / устройства</th>
+                        <th>Порт</th><th>Правило</th><th>Крит.</th><th>Описание</th>
+                    </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <script src="app.js"></script>
+    <script>
+        requireLogin();
+        renderHeader('threats.html');
+
+        const message = document.getElementById('message');
+
+        function renderRegistry(data) {
+            const rows = document.getElementById('rows');
+            rows.innerHTML = '';
+            for (const record of data.records) {
+                const row = rows.insertRow();
+                row.insertCell().textContent = record.record_type === 1 ? 'Событие' : 'Конфигурация';
+                row.insertCell().textContent = formatTime(record.timestamp);
+                row.insertCell().textContent = record.src_ip;
+                row.insertCell().textContent = record.dst_ip;
+                row.insertCell().textContent = record.dst_port || '';
+                row.insertCell().textContent = record.rule;
+                row.insertCell().appendChild(severityBadge(record.severity));
+                row.insertCell().textContent = recordDescription(record);
+            }
+            document.getElementById('builtAt').textContent =
+                'Сформирован ' + new Date(data.built_at * 1000).toLocaleString('ru-RU') + ', записей: ' + data.count;
+        }
+
+        async function loadRegistry() {
+            try {
+                renderRegistry(await api('/api/threats'));
+            } catch (error) {
+                showMessage(message, error.message, true);
+            }
+        }
+
+        document.getElementById('build').onclick = async () => {
+            const button = document.getElementById('build');
+            button.disabled = true;
+            message.hidden = true;
+            try {
+                const data = await api('/api/threats', { method: 'POST' });
+                renderRegistry(data);
+                showMessage(message, data.message, false);
+            } catch (error) {
+                showMessage(message, error.message, true);
+            } finally {
+                button.disabled = false;
+            }
+        };
+
+        loadRegistry();
+    </script>
+</body>
+</html>

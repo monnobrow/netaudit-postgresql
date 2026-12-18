@@ -56,7 +56,6 @@
             <table>
                 <thead>
                     <tr id="headRow">
-                        <th class="sortable" data-sort="id">ID</th>
                         <th class="sortable" data-sort="record_type">Тип</th>
                         <th class="sortable" data-sort="timestamp">Время</th>
                         <th class="sortable" data-sort="src_ip">IP источника</th>
@@ -186,7 +185,6 @@
             rows.innerHTML = '';
             for (const record of records) {
                 const row = rows.insertRow();
-                row.insertCell().textContent = record.id;
                 row.insertCell().textContent = record.record_type === 1 ? 'Событие' : 'Конфигурация';
                 row.insertCell().textContent = formatTime(record.timestamp);
                 row.insertCell().textContent = record.src_ip;
@@ -194,8 +192,7 @@
                 row.insertCell().textContent = record.dst_port || '';
                 row.insertCell().textContent = record.rule;
                 row.insertCell().appendChild(severityBadge(record.severity));
-                const description = record.threat_description || record.parameter + ' ' + record.value;
-                row.insertCell().textContent = description;
+                row.insertCell().textContent = recordDescription(record);
                 const actions = row.insertCell();
                 actions.className = 'actions-cell';
                 const edit = document.createElement('button');

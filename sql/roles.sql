@@ -48,14 +48,14 @@ REVOKE CREATE ON DATABASE :"database_name" FROM PUBLIC, :"app", :"reader";
 REVOKE ALL ON public.users, public.devices, public.protocols, public.rules, public.audit_records
     FROM PUBLIC, :"app", :"reader";
 
-REVOKE ALL ON SEQUENCE public.devices_id_seq, public.audit_records_id_seq FROM PUBLIC, :"app", :"reader";
+REVOKE ALL ON SEQUENCE public.users_id_seq, public.devices_id_seq, public.audit_records_id_seq FROM PUBLIC, :"app", :"reader";
 
 GRANT CONNECT ON DATABASE :"database_name" TO :"app", :"reader";
 GRANT USAGE ON SCHEMA public TO :"app", :"reader";
 GRANT SELECT, INSERT ON public.users, public.devices, public.audit_records TO :"app";
 GRANT UPDATE (name) ON public.devices TO :"app";
 GRANT UPDATE ON public.audit_records TO :"app";
-GRANT USAGE ON SEQUENCE public.devices_id_seq, public.audit_records_id_seq TO :"app";
+GRANT USAGE ON SEQUENCE public.users_id_seq, public.devices_id_seq, public.audit_records_id_seq TO :"app";
 GRANT SELECT ON public.devices, public.protocols, public.rules, public.audit_records TO :"reader";
 GRANT SELECT ON public.protocols, public.rules TO :"app";
 

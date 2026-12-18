@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NetAudit – анализ по IP</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main>
+        <h1>Анализ по IP</h1>
+        <form id="analysisForm" class="card">
+            <div class="row">
+                <div class="field">
+                    <label for="deviceIp">IP-адрес устройства</label>
+                    <input type="text" id="deviceIp" placeholder="например 192.168.1.100" required>
+                </div>
+                <div class="field" style="flex: 0">
+                    <button type="submit" id="analyze">Анализировать</button>
+                </div>
+            </div>
+            <div id="message" class="message" hidden></div>
+        </form>
+
+        <div id="report" hidden>
+            <section class="stats" aria-label="Счётчики анализа">
+                <div class="stat"><span>Действий DENY и DROP</span><b id="denied">–</b></div>
+                <div class="stat"><span>Обращений к опасным портам</span><b id="dangerous">–</b></div>
+                <div class="stat"><span>Наибольшее число событий за 5 мин</span><b id="window">–</b></div>
+                <div class="stat"><span>Проблем с критичностью не ниже 3</span><b id="serious">–</b></div>
+            </section>
+
+            <div class="analysis-grid">
+                <section class="card table-wrap">
+                    <h2>События межсетевого экрана</h2>
+                    <table>
+                        <thead><tr><th>Время</th><th>IP источника</th><th>Порт</th><th>Действие</th><th>Правило</th><th>Крит.</th></tr></thead>
+                        <tbody id="events"></tbody>
+                    </table>
+                </section>
+                <section class="card table-wrap">
+                    <h2>Проблемы конфигурации</h2>
+                    <table>
+                        <thead><tr><th>Устройство</th><th>Правило</th><th>Порт</th><th>Описание</th><th>Крит.</th></tr></thead>
+                        <tbody id="problems"></tbody>
+                    </table>
+                </section>
+            </div>
+
+            <section class="card table-wrap">
+                <h2>Корреляции</h2>
+                <table>
+                    <thead><tr><th>Порт</th><th>Событие журнала</th><th>Проблема конфигурации</th><th>Пояснение</th></tr></thead>
+                    <tbody id="links"></tbody>
+                </table>
+            </section>
+
+            <section class="card">
+                <h2>Итог</h2>
+                <div class="index-card">
+                    <div class="index-value" id="index">0</div>
+                    <div>
+                        <p class="formula" id="formula"></p>
+                        <span class="verdict" id="verdict"></span>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <script src="app.js"></script>
+    <script>
+        requireLogin();
+        renderHeader('analysis.html');
+
+        const VERDICT_CLASSES = {
+            'низкий риск': 'low',
+            'средний риск': 'medium',
+            'высокий риск': 'high',
+            'критический риск': 'critical',
+        };
+
+        document.getElementById('analysisForm').onsubmit = async (event) => {
+            event.preventDefault();
+            const message = document.getElementById('message');
+            const ip = document.getElementById('deviceIp').value.trim();
+            message.hidden = true;
+            document.getElementById('analyze').disabled = true;
+            try {
+                const report = await api('/api/analyze', { method: 'POST', body: { ip: ip } });
+                showReport(report);
+                if (!report.found) {
+                    message.textContent = report.message;
+                    message.className = 'message info';
+                    message.hidden = false;
+                }
+            } catch (error) {
+                document.getElementById('report').hidden = true;
+                showMessage(message, error.message, true);
+            } finally {
+                document.getElementById('analyze').disabled = false;
+            }
+        };
+
+        function emptyRow(body, columns, text) {
+            const cell = body.insertRow().insertCell();
+            cell.colSpan = columns;
+            cell.textContent = text;
+        }
+
+        function showReport(report) {
+            document.getElementById('denied').textContent = report.denied;
+            document.getElementById('dangerous').textContent = report.dangerous;
+            document.getElementById('window').textContent = report.max_in_window;
+            document.getElementById('serious').textContent = report.serious_problems;
+
+            const events = document.getElementById('events');
+            events.innerHTML = '';
+            for (const record of report.events) {
+                const row = events.insertRow();
+                row.insertCell().textContent = formatTime(record.timestamp);
+                row.insertCell().textContent = record.src_ip;
+                row.insertCell().textContent = record.dst_port || '';
+                row.insertCell().textContent = record.value;
+                row.insertCell().textContent = record.rule;
+                row.insertCell().appendChild(severityBadge(record.severity));
+            }
+            if (report.events.length === 0) {
+                emptyRow(events, 6, 'Событий нет');
+            }
+
+            const problems = document.getElementById('problems');
+            problems.innerHTML = '';
+            for (const record of report.problems) {
+                const row = problems.insertRow();
+                row.insertCell().textContent = record.device_name;
+                row.insertCell().textContent = record.rule;
+                row.insertCell().textContent = record.dst_port || '';
+                row.insertCell().textContent = recordDescription(record);
+                row.insertCell().appendChild(severityBadge(record.severity));
+            }
+            if (report.problems.length === 0) {
+                emptyRow(problems, 5, 'Проблем нет');
+            }
+
+            const eventsById = new Map(report.events.map((record) => [record.id, record]));
+            const links = document.getElementById('links');
+            links.innerHTML = '';
+            for (const link of report.links) {
+                const linked = eventsById.get(link.event_id);
+                const row = links.insertRow();
+                row.insertCell().textContent = link.port || 'любой';
+                row.insertCell().textContent = linked
+                    ? formatTime(linked.timestamp) + ', ' + linked.src_ip + ', ' + linked.rule
+                    : '';
+                row.insertCell().textContent = link.rule;
+                row.insertCell().textContent = link.explanation;
+            }
+            if (report.links.length === 0) {
+                emptyRow(links, 4, 'Связей нет');
+            }
+
+            document.getElementById('index').textContent = report.index;
+            document.getElementById('formula').textContent = report.formula;
+            const verdict = document.getElementById('verdict');
+            verdict.textContent = 'Вердикт: ' + report.verdict;
+            verdict.className = 'verdict ' + VERDICT_CLASSES[report.verdict];
+            document.getElementById('report').hidden = false;
+        }
+    </script>
+</body>
+</html>

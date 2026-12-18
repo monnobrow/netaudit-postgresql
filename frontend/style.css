@@ -50,8 +50,7 @@ body.app-layout {
     text-decoration: none;
 }
 
-.sidebar nav a,
-.sidebar nav span {
+.sidebar nav a {
     display: block;
     margin-bottom: 4px;
     padding: 12px 13px;
@@ -74,16 +73,6 @@ body.app-layout {
     border-left: 3px solid var(--accent);
     color: var(--accent-ink);
     background: var(--surface);
-}
-
-.sidebar nav span.disabled {
-    color: var(--muted);
-    cursor: default;
-}
-
-.sidebar nav a + span.disabled {
-    margin-top: 12px;
-    border-top: 1px solid var(--line);
 }
 
 .app-layout > main {
@@ -236,6 +225,11 @@ select {
 .message.ok {
     background: #e7f4ea;
     color: #1e6b34;
+}
+
+.message.info {
+    background: var(--surface);
+    color: var(--ink);
 }
 
 .login-box {
@@ -631,8 +625,7 @@ input[type="file"]::file-selector-button {
         flex-wrap: wrap;
     }
 
-    .sidebar nav a,
-    .sidebar nav span {
+    .sidebar nav a {
         padding: 6px 8px;
         margin: 0;
     }
@@ -640,11 +633,6 @@ input[type="file"]::file-selector-button {
     .sidebar nav a.active {
         padding-left: 8px;
         border-left: 0;
-    }
-
-    .sidebar nav a + span.disabled {
-        margin-top: 0;
-        border-top: 0;
     }
 
     .app-layout > main {
@@ -674,3 +662,60 @@ input[type="file"]::file-selector-button {
         gap: 10px;
     }
 }
+
+.registry-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.registry-bar button {
+    white-space: nowrap;
+}
+
+.analysis-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+.analysis-grid .card {
+    min-width: 0;
+}
+
+@media (max-width: 1280px) {
+    .analysis-grid {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+}
+
+.index-card {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+}
+
+.index-value {
+    font-size: 48px;
+    font-weight: 700;
+    color: var(--heading);
+}
+
+.formula {
+    margin: 0 0 8px;
+    color: var(--muted);
+}
+
+.verdict {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-weight: 700;
+}
+
+.verdict.low { background: #e7f4ea; color: #1e6b34; }
+.verdict.medium { background: #fff7cc; color: #6b5800; }
+.verdict.high { background: #ffe8d1; color: #8a4500; }
+.verdict.critical { background: var(--danger-bg); color: var(--danger); }

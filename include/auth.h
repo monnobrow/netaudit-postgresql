@@ -10,7 +10,7 @@ using namespace std;
 class Auth{
 private:
     Storage& storage;
-    map<string, string> sessions;
+    map<string, int> sessions;
     mutex sessionsMutex;
     vector<uint8_t> HashPassword(const uint8_t* salt, const string& password) const;
     vector<uint8_t> RandomBytes(vector<uint8_t>::size_type count) const;
@@ -21,6 +21,6 @@ public:
     bool HasUser() const;
     void Register(const string& login, const string& password);
     string Login(const string& login, const string& password);
-    bool IsValid(const string& token);
+    optional<int> CurrentUserId(const string& token);
     void Logout(const string& token);
 };

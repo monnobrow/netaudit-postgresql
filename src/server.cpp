@@ -20,11 +20,16 @@ uint32_t Server::ParseRecordId(const string& text) const{
     return uint32_t(id);
 }
 
-Server::Server(Storage& storage, Auth& auth): storage(storage), auth(auth){
+Server::Server(Storage& storage, Auth& auth): storage(storage), auth(auth),
+    http("certs/cert.pem", "certs/key.pem"){
+    if (!http.is_valid()){
+        throw runtime_error("Не удалось загрузить TLS-сертификат и ключ из certs/. Выполните make cert.");
+    }
     SetupAuthRoutes();
     SetupStatsRoutes();
     SetupImportRoutes();
     SetupRecordRoutes();
+    SetupAnalysisRoutes();
     SetupErrors();
     http.set_mount_point("/", "./frontend");
 }
@@ -54,12 +59,12 @@ string Server::ReadToken(const httplib::Request& request) const{
     return header.substr(prefix.size());
 }
 
-bool Server::CheckToken(const httplib::Request& request, httplib::Response& response){
-    if (!auth.IsValid(ReadToken(request))){
+optional<int> Server::CheckToken(const httplib::Request& request, httplib::Response& response){
+    auto userId = auth.CurrentUserId(ReadToken(request));
+    if (!userId){
         SendError(response, 401, "Требуется вход");
-        return false;
     }
-    return true;
+    return userId;
 }
 
 json Server::ReadBody(const httplib::Request& request) const{
@@ -100,11 +105,12 @@ void Server::SetupAuthRoutes(){
         if (!body.contains("login") || !body.contains("password") || !body["login"].is_string() || !body["password"].is_string()){
             throw runtime_error("Укажите логин и пароль");
         }
-        if (auth.HasUser()){
-            SendError(response, 409, "Учётная запись уже создана");
+        try{
+            auth.Register(body["login"], body["password"]);
+        } catch (const logic_error& error){
+            SendError(response, 409, error.what());
             return;
         }
-        auth.Register(body["login"], body["password"]);
         SendJson(response, json{{"success", true}});
     });
 
@@ -131,14 +137,15 @@ void Server::SetupAuthRoutes(){
 
 void Server::SetupStatsRoutes(){
     http.Get("/api/stats", [this](const httplib::Request& request, httplib::Response& response){
-        if (!CheckToken(request, response)){
+        auto userId = CheckToken(request, response);
+        if (!userId){
             return;
         }
         lock_guard<mutex> lock(dataMutex);
         int events = 0, configs = 0, high = 0;
         map<uint8_t, int> ruleCounts;
         json recentConfigs = json::array();
-        const vector<ThreatRecord> records = storage.ReadAll();
+        const vector<ThreatRecord> records = storage.ReadAll(*userId);
         for (vector<ThreatRecord>::const_reverse_iterator it = records.rbegin(); it != records.rend(); ++it){
             const ThreatRecord& record = *it;
             if (record.isDeleted){
@@ -168,7 +175,7 @@ void Server::SetupStatsRoutes(){
 }
 
 
-json Server::ImportLog(const string& text, int year){
+json Server::ImportLog(int userId, const string& text, int year){
     LogParser parser(year);
     LogParseResult result = parser.Parse(text);
     if (result.events.empty()){
@@ -179,7 +186,7 @@ json Server::ImportLog(const string& text, int year){
 
     map<string, int> rules;
     lock_guard<mutex> lock(dataMutex);
-    storage.AppendBatch(result.events, outputs);
+    storage.AppendBatch(userId, result.events, outputs);
     for (const ThreatRecord& event : result.events){
         if (event.ruleId != 0){
             ++rules[RuleCode(event.ruleId)];
@@ -195,7 +202,7 @@ json Server::ImportLog(const string& text, int year){
                 {"rules", rules}, {"message", message}};
 }
 
-json Server::ImportConfig(const string& text, const string& deviceIp){
+json Server::ImportConfig(int userId, const string& text, const string& deviceIp){
     ConfigParser parser;
     DeviceConfig config = parser.Parse(text);
     if (config.lines.empty()){
@@ -215,7 +222,7 @@ json Server::ImportConfig(const string& text, const string& deviceIp){
 
     map<string, int> rules;
     lock_guard<mutex> lock(dataMutex);
-    storage.AppendBatch(problems);
+    storage.AppendBatch(userId, problems);
     for (const ThreatRecord& problem : problems){
         ++rules[RuleCode(problem.ruleId)];
     }
@@ -227,7 +234,8 @@ json Server::ImportConfig(const string& text, const string& deviceIp){
 
 void Server::SetupImportRoutes(){
     http.Post("/api/import", [this](const httplib::Request& request, httplib::Response& response){
-        if (!CheckToken(request, response)){
+        auto userId = CheckToken(request, response);
+        if (!userId){
             return;
         }
         if (!request.has_file("file")){
@@ -237,7 +245,7 @@ void Server::SetupImportRoutes(){
         if (file.content.empty()){
             throw runtime_error("Файл пуст");
         }
-        if (file.content.size() > MAX_UPLOAD_SIZE){
+        if (file.content.size() > static_cast<size_t>(MAX_UPLOAD_SIZE)){
             throw runtime_error("Файл больше 5 МБ");
         }
         if (file.content.find('\0') != string::npos){
@@ -267,10 +275,10 @@ void Server::SetupImportRoutes(){
             if (year < 2000 || year > 2100){
                 throw runtime_error("Год событий должен быть от 2000 до 2100");
             }
-            SendJson(response, ImportLog(file.content, year));
+            SendJson(response, ImportLog(*userId, file.content, year));
         } else if (type == "config"){
             string deviceIp = request.has_file("device_ip") ? request.get_file_value("device_ip").content : "";
-            SendJson(response, ImportConfig(file.content, deviceIp));
+            SendJson(response, ImportConfig(*userId, file.content, deviceIp));
         } else{
             throw runtime_error("Неподдерживаемый тип файла");
         }
@@ -370,7 +378,8 @@ void Server::FillRecord(const json& body, ThreatRecord& record) const{
 
 void Server::SetupRecordRoutes(){
     http.Get("/api/records", [this](const httplib::Request& request, httplib::Response& response){
-        if (!CheckToken(request, response)){
+        auto userId = CheckToken(request, response);
+        if (!userId){
             return;
         }
         string type = request.get_param_value("type");
@@ -385,7 +394,7 @@ void Server::SetupRecordRoutes(){
         vector<ThreatRecord> records;
         {
             lock_guard<mutex> lock(dataMutex);
-            for (const ThreatRecord& record : storage.ReadAll()){
+            for (const ThreatRecord& record : storage.ReadAll(*userId)){
                 if (record.isDeleted){
                     continue;
                 }
@@ -437,13 +446,14 @@ void Server::SetupRecordRoutes(){
     });
 
     http.Get(R"(/api/records/(\d+))", [this](const httplib::Request& request, httplib::Response& response){
-        if (!CheckToken(request, response)){
+        auto userId = CheckToken(request, response);
+        if (!userId){
             return;
         }
         uint32_t id = ParseRecordId(request.matches[1]);
         ThreatRecord record;
         lock_guard<mutex> lock(dataMutex);
-        if (!storage.ReadById(id, record) || record.isDeleted){
+        if (!storage.ReadById(*userId, id, record) || record.isDeleted){
             SendError(response, 404, "Запись с ID " + to_string(id) + " не найдена");
             return;
         }
@@ -451,7 +461,8 @@ void Server::SetupRecordRoutes(){
     });
 
     http.Post("/api/records", [this](const httplib::Request& request, httplib::Response& response){
-        if (!CheckToken(request, response)){
+        auto userId = CheckToken(request, response);
+        if (!userId){
             return;
         }
         json body = ReadBody(request);
@@ -462,39 +473,127 @@ void Server::SetupRecordRoutes(){
         record.timestamp = uint64_t(time(nullptr));
         FillRecord(body, record);
         lock_guard<mutex> lock(dataMutex);
-        uint32_t id = storage.Append(record);
+        uint32_t id = storage.Append(*userId, record);
         SendJson(response, json{{"success", true}, {"id", id}});
     });
 
     http.Put(R"(/api/records/(\d+))", [this](const httplib::Request& request, httplib::Response& response){
-        if (!CheckToken(request, response)){
+        auto userId = CheckToken(request, response);
+        if (!userId){
             return;
         }
         uint32_t id = ParseRecordId(request.matches[1]);
         json body = ReadBody(request);
         lock_guard<mutex> lock(dataMutex);
         ThreatRecord record;
-        if (!storage.ReadById(id, record) || record.isDeleted){
+        if (!storage.ReadById(*userId, id, record) || record.isDeleted){
             SendError(response, 404, "Запись с ID " + to_string(id) + " не найдена");
             return;
         }
         FillRecord(body, record);
-        storage.Update(record);
+        storage.Update(*userId, record);
         SendJson(response, json{{"success", true}});
     });
 
     http.Delete(R"(/api/records/(\d+))", [this](const httplib::Request& request, httplib::Response& response){
-        if (!CheckToken(request, response)){
+        auto userId = CheckToken(request, response);
+        if (!userId){
             return;
         }
         uint32_t id = ParseRecordId(request.matches[1]);
         lock_guard<mutex> lock(dataMutex);
         ThreatRecord record;
-        if (!storage.ReadById(id, record) || record.isDeleted){
+        if (!storage.ReadById(*userId, id, record) || record.isDeleted){
             SendError(response, 404, "Запись с ID " + to_string(id) + " не найдена");
             return;
         }
-        storage.MarkDeleted(id);
+        storage.MarkDeleted(*userId, id);
         SendJson(response, json{{"success", true}});
+    });
+}
+
+
+json Server::ReportToJson(const AnalysisReport& report) const{
+    json events = json::array();
+    for (const ThreatRecord& event : report.events){
+        events.push_back(RecordToJson(event));
+    }
+    json problems = json::array();
+    for (const ThreatRecord& problem : report.problems){
+        problems.push_back(RecordToJson(problem));
+    }
+    json links = json::array();
+    for (const CorrelationLink& link : report.links){
+        links.push_back(json{{"port", link.port}, {"event_id", link.eventId}, {"problem_id", link.problemId},
+                             {"rule", RuleCode(link.problemRuleId)}, {"explanation", link.explanation}});
+    }
+    bool found = !report.events.empty() || !report.problems.empty();
+    return json{{"found", found},
+                {"message", found ? "" : "Записи для адреса не найдены"},
+                {"events", events}, {"problems", problems}, {"links", links},
+                {"denied", report.deniedCount}, {"dangerous", report.dangerousCount},
+                {"max_in_window", report.maxInWindow}, {"serious_problems", report.seriousProblems},
+                {"index", report.index}, {"formula", report.formula}, {"verdict", report.verdict}};
+}
+
+json Server::RegistryToJson(const Registry& registry) const{
+    json records = json::array();
+    for (const ThreatRecord& record : registry.records){
+        records.push_back(RecordToJson(record));
+    }
+    return json{{"success", true}, {"count", registry.records.size()}, {"built_at", registry.builtAt}, {"records", records}};
+}
+
+void Server::SetupAnalysisRoutes(){
+    http.Post("/api/analyze", [this](const httplib::Request& request, httplib::Response& response){
+        auto userId = CheckToken(request, response);
+        if (!userId){
+            return;
+        }
+        json body = ReadBody(request);
+        if (!body.contains("ip") || !body["ip"].is_string()){
+            throw runtime_error("Укажите IP-адрес устройства");
+        }
+        uint32_t deviceIp = ipUtils.ParseOrThrow(body["ip"]);
+        Correlator correlator;
+        lock_guard<mutex> lock(dataMutex);
+        AnalysisReport report = correlator.Analyze(storage.ReadAll(*userId), deviceIp);
+        for (const ThreatRecord& problem : report.changedProblems){
+            storage.Update(*userId, problem);
+        }
+        SendJson(response, ReportToJson(report));
+    });
+
+    http.Post("/api/threats", [this](const httplib::Request& request, httplib::Response& response){
+        auto userId = CheckToken(request, response);
+        if (!userId){
+            return;
+        }
+        lock_guard<mutex> lock(dataMutex);
+        vector<ThreatRecord> selected;
+        for (const ThreatRecord& record : storage.ReadAll(*userId)){
+            if (!record.isDeleted && record.severity >= 4){
+                selected.push_back(record);
+            }
+        }
+        Registry& registry = registries[*userId];
+        registry = {std::move(selected), uint64_t(time(nullptr))};
+        json result = RegistryToJson(registry);
+        result["message"] = "Реестр сформирован, записей: " + to_string(registry.records.size());
+        SendJson(response, result);
+    });
+
+    http.Get("/api/threats", [this](const httplib::Request& request, httplib::Response& response){
+        auto userId = CheckToken(request, response);
+        if (!userId){
+            return;
+        }
+        lock_guard<mutex> lock(dataMutex);
+        auto it = registries.find(*userId);
+        if (it == registries.end()){
+            SendError(response, 404, "Реестр не сформирован");
+            return;
+        }
+        SendJson(response, RegistryToJson(it->second));
     });
 }

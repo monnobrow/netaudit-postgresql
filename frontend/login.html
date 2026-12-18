@@ -25,7 +25,7 @@
             </div>
             <button type="submit">Войти</button>
             <div id="loginMessage" class="message" hidden></div>
-            <div class="switch" id="toRegister" hidden>
+            <div class="switch" id="toRegister">
                 <a href="#" id="showRegister">Первый раз? Создать учётную запись</a>
             </div>
         </form>
@@ -47,6 +47,7 @@
                 <input type="password" id="repeatPassword" autocomplete="new-password" required>
             </div>
             <button type="submit">Создать</button>
+            <div class="switch"><a href="#" id="showLogin">Уже есть учётная запись? Войти</a></div>
             <div id="registerMessage" class="message" hidden></div>
         </form>
     </div>
@@ -56,10 +57,10 @@
         const loginForm = document.getElementById('loginForm');
         const registerForm = document.getElementById('registerForm');
 
-        function showLogin(hasUser) {
+        function showLogin() {
             registerForm.hidden = true;
             loginForm.hidden = false;
-            document.getElementById('toRegister').hidden = hasUser;
+            registerForm.reset();
         }
 
         function showRegister() {
@@ -71,12 +72,12 @@
             try {
                 const status = await api('/api/auth/status');
                 if (status.has_user) {
-                    showLogin(true);
+                    showLogin();
                 } else {
                     showRegister();
                 }
             } catch (error) {
-                showLogin(false);
+                showLogin();
                 showMessage(document.getElementById('loginMessage'), error.message, true);
             }
         }
@@ -84,6 +85,11 @@
         document.getElementById('showRegister').onclick = (event) => {
             event.preventDefault();
             showRegister();
+        };
+
+        document.getElementById('showLogin').onclick = (event) => {
+            event.preventDefault();
+            showLogin();
         };
 
         loginForm.onsubmit = async (event) => {
@@ -115,10 +121,11 @@
             try {
                 await api('/api/auth/register', {
                     method: 'POST',
-                    body: { login: document.getElementById('newLogin').value, password: password },
+                    body: { login: document.getElementById('newLogin').value, password },
                 });
-                showLogin(true);
+                loginForm.reset();
                 document.getElementById('login').value = document.getElementById('newLogin').value;
+                showLogin();
                 showMessage(document.getElementById('loginMessage'), 'Учётная запись создана, войдите', false);
             } catch (error) {
                 showMessage(message, error.message, true);

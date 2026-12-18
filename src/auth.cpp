@@ -42,15 +42,12 @@ vector<uint8_t> Auth::HashPassword(const uint8_t* salt, const string& password) 
 }
 
 void Auth::Register(const string& login, const string& password){
-    if (storage.HasUser()){
-        throw runtime_error("Учётная запись уже создана");
-    }
     CheckLogin(login);
     if (password.size() < 8){
         throw runtime_error("Пароль должен быть не короче 8 символов");
     }
     UserRecord user;
-    memcpy(user.login, login.data(), login.size());
+    user.login = login;
     vector<uint8_t> salt = RandomBytes(32);
     memcpy(user.salt, salt.data(), 32);
     vector<uint8_t> hash = HashPassword(user.salt, password);
@@ -59,29 +56,30 @@ void Auth::Register(const string& login, const string& password){
 }
 
 string Auth::Login(const string& login, const string& password){
-    if (!storage.HasUser()){
-        throw invalid_argument("Неверные учётные данные");
-    }
-    UserRecord user = storage.LoadUser();
-    string savedLogin = GetText(user.login, sizeof(user.login));
+    if (login.find('\0') != string::npos) throw invalid_argument("Неверные учётные данные");
+    auto saved = storage.LoadUser(login);
+    if (!saved) throw invalid_argument("Неверные учётные данные");
+    const UserRecord& user = *saved;
     vector<uint8_t> hash = HashPassword(user.salt, password);
     uint8_t difference = 0;
     for (int i = 0; i < 32; ++i){
         difference |= uint8_t(hash[i] ^ user.hash[i]);
     }
-    if (login != savedLogin || difference != 0){
+    if (difference != 0){
         throw invalid_argument("Неверные учётные данные");
     }
     Sha256 sha;
-    string token = sha.ToHex(RandomBytes(16));
+    string token = sha.ToHex(RandomBytes(32));
     lock_guard<mutex> lock(sessionsMutex);
-    sessions[token] = login;
+    sessions[token] = user.id;
     return token;
 }
 
-bool Auth::IsValid(const string& token){
+optional<int> Auth::CurrentUserId(const string& token){
     lock_guard<mutex> lock(sessionsMutex);
-    return sessions.find(token) != sessions.end();
+    auto it = sessions.find(token);
+    if (it == sessions.end()) return nullopt;
+    return it->second;
 }
 
 void Auth::Logout(const string& token){
